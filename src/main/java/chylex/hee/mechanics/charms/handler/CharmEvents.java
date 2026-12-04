@@ -14,6 +14,7 @@ import net.minecraft.entity.ai.attributes.IAttributeInstance;
 import net.minecraft.entity.item.EntityItem;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.entity.player.EntityPlayerMP;
+import net.minecraft.entity.projectile.EntityArrow;
 import net.minecraft.item.EnumAction;
 import net.minecraft.item.ItemFood;
 import net.minecraft.item.ItemStack;
@@ -49,14 +50,11 @@ import chylex.hee.system.util.CollectionUtil;
 import chylex.hee.system.util.DragonUtil;
 import chylex.hee.system.util.MathUtil;
 import chylex.hee.system.util.ReflectionUtils;
-import cpw.mods.fml.common.Loader;
-import cpw.mods.fml.common.Optional;
 import cpw.mods.fml.common.eventhandler.EventPriority;
 import cpw.mods.fml.common.eventhandler.SubscribeEvent;
 import cpw.mods.fml.common.gameevent.TickEvent.Phase;
 import cpw.mods.fml.common.gameevent.TickEvent.PlayerTickEvent;
 import cpw.mods.fml.relauncher.Side;
-import fox.spiteful.avaritia.items.tools.ItemSwordInfinity;
 import gnu.trove.list.array.TFloatArrayList;
 import gnu.trove.map.hash.TObjectByteHashMap;
 import gnu.trove.map.hash.TObjectFloatHashMap;
@@ -453,25 +451,74 @@ public final class CharmEvents {
                         for (EntityLivingBase entity : entities) {
                             if (entity == sourcePlayer || entity == e.entity
                                     || (entity instanceof EntityPlayer
-                                            && !sourcePlayer.canAttackPlayer((EntityPlayer) entity)))
+                                            && !sourcePlayer.canAttackPlayer((EntityPlayer) entity))) {
                                 continue;
+                            }
 
                             if (entity.getDistanceToEntity(e.entity) <= impactRad[a]) {
-                                boolean handledAvaritia = false;
+                                // Force damage type to "generic" (original behavior) while attributing the dmg to the
+                                // player
+                                DamageSource slaughterDmgSrc = new EntityDamageSource("generic", sourcePlayer);
+                                slaughterDmgSrc.setDamageBypassesArmor(); // original behavior
 
-                                if (Loader.isModLoaded("Avaritia") && heldItem != null) {
-                                    handledAvaritia = tryInvokeAvaritiaHit(heldItem, entity, sourcePlayer);
-                                }
+                                if (entity.attackEntityFrom(slaughterDmgSrc, impactAmt[a] * lastDamage)) {
+                                    boolean isArrow = e.source.getSourceOfDamage() instanceof EntityArrow;
 
-                                if (!handledAvaritia) {
-                                    // Forcing damage type to generic is to respect the original author's choice
-                                    DamageSource slaughterDmgSrc = new EntityDamageSource("generic", sourcePlayer);
-                                    entity.attackEntityFrom(slaughterDmgSrc, impactAmt[a] * lastDamage);
-                                    if (heldItem != null) {
-                                        heldItem.getItem().hitEntity(heldItem, entity, sourcePlayer);
+                                    if (isArrow) {
+                                        EntityArrow arrow = isArrow ? (EntityArrow) e.source.getSourceOfDamage() : null;
+
+                                        // Flame
+                                        if (arrow.isBurning()) entity.setFire(5); // Vanilla duration (5s)
+
+                                        // Punch
+                                        int punch = ReflectionUtils.getFieldValue(arrow, "knockbackStrength");
+                                        if (punch > 0) {
+                                            entity.addVelocity(
+                                                    -MathHelper.sin(sourcePlayer.rotationYaw * (float) Math.PI / 180.0F)
+                                                            * punch
+                                                            * 0.5F,
+                                                    0.1D,
+                                                    MathHelper.cos(sourcePlayer.rotationYaw * (float) Math.PI / 180.0F)
+                                                            * punch
+                                                            * 0.5F);
+                                        }
+                                    } else {
+                                        // Fire aspect
+                                        int fireAspect = EnchantmentHelper.getFireAspectModifier(sourcePlayer);
+                                        if (fireAspect > 0) entity.setFire(fireAspect * 4); // Vanilla duration (lvl *
+                                                                                            // 4s)
+
+                                        // Knockback
+                                        int knockback = EnchantmentHelper.getKnockbackModifier(sourcePlayer, entity);
+                                        if (knockback > 0) {
+                                            entity.addVelocity(
+                                                    -MathHelper.sin(sourcePlayer.rotationYaw * (float) Math.PI / 180.0F)
+                                                            * knockback
+                                                            * 0.5F,
+                                                    0.1D,
+                                                    MathHelper.cos(sourcePlayer.rotationYaw * (float) Math.PI / 180.0F)
+                                                            * knockback
+                                                            * 0.5F);
+                                        }
+
+                                        // applyThornEnchantments + possibly other modded onUserHurt hooks
+                                        EnchantmentHelper.func_151384_a(entity, sourcePlayer);
+                                        // applyArthropodEnchantments + possibly other modded onEntityDamaged hooks
+                                        EnchantmentHelper.func_151385_b(sourcePlayer, entity);
+
+                                        /*
+                                         * Trigger (possibly modded) held item's on-hit effects. The trade-off is that
+                                         * this will deal additional damage if the entity hit had the resistance potion
+                                         * effect / protection enchantment while the held item uses a weird damage type
+                                         * which bypasses those, such as absolute, Infinity, etc, due to the way MC
+                                         * handles damage in i-frames. But surely those are OP items so I assume it
+                                         * wouldn't hurt the balance much.
+                                         */
+                                        if (heldItem != null && !heldItem.getItem()
+                                                .onLeftClickEntity(heldItem, sourcePlayer, entity)) {
+                                            heldItem.getItem().hitEntity(heldItem, entity, sourcePlayer);
+                                        }
                                     }
-                                    EnchantmentHelper.func_151384_a(entity, sourcePlayer);
-                                    EnchantmentHelper.func_151385_b(sourcePlayer, entity);
                                 }
 
                                 PacketPipeline.sendToAllAround(
@@ -490,19 +537,6 @@ public final class CharmEvents {
 
     // Prevent infinite loop between entities in the range of a slaughter impact
     private static final ThreadLocal<Boolean> processingSlaughter = new ThreadLocal<>();
-
-    // Directly invoke methods defined for the Sword of the Cosmos for every entity in the range
-    @Optional.Method(modid = "Avaritia")
-    private boolean tryInvokeAvaritiaHit(ItemStack heldItem, EntityLivingBase entity, EntityPlayer sourcePlayer) {
-        if (heldItem.getItem() instanceof ItemSwordInfinity) {
-            if (heldItem.getItem().onLeftClickEntity(heldItem, sourcePlayer, entity)) {
-                return true;
-            }
-            heldItem.getItem().hitEntity(heldItem, entity, sourcePlayer);
-            return true;
-        }
-        return false;
-    }
 
     /**
      * BASIC_MAGIC, EQUALITY It is not called on client side, check not needed.

@@ -23,6 +23,7 @@ import net.minecraft.potion.PotionEffect;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.DamageSource;
 import net.minecraft.util.EntityDamageSource;
+import net.minecraft.util.EntityDamageSourceIndirect;
 import net.minecraft.util.MathHelper;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingDropsEvent;
@@ -456,19 +457,19 @@ public final class CharmEvents {
                             }
 
                             if (entity.getDistanceToEntity(e.entity) <= impactRad[a]) {
-                                // Force damage type to "generic" (original behavior) while attributing the dmg to the
-                                // player
-                                DamageSource slaughterDmgSrc = new EntityDamageSource("generic", sourcePlayer);
+                                boolean isArrow = e.source.getSourceOfDamage() instanceof EntityArrow;
+                                EntityArrow arrow = isArrow ? (EntityArrow) e.source.getSourceOfDamage() : null;
+
+                                // Force damage type to "generic" (original behavior)
+                                DamageSource slaughterDmgSrc = isArrow
+                                        ? new EntityDamageSourceIndirect("generic", arrow, sourcePlayer)
+                                        : new EntityDamageSource("generic", sourcePlayer);
                                 slaughterDmgSrc.setDamageBypassesArmor(); // original behavior
 
                                 if (entity.attackEntityFrom(slaughterDmgSrc, impactAmt[a] * lastDamage)) {
-                                    boolean isArrow = e.source.getSourceOfDamage() instanceof EntityArrow;
-
                                     if (isArrow) {
-                                        EntityArrow arrow = isArrow ? (EntityArrow) e.source.getSourceOfDamage() : null;
-
                                         // Flame
-                                        if (arrow.isBurning()) entity.setFire(5); // Vanilla duration (5s)
+                                        if (arrow.isBurning()) entity.setFire(5); // Vanilla duration (s)
 
                                         // Punch
                                         int punch = ReflectionUtils.getFieldValue(arrow, "knockbackStrength");
@@ -485,8 +486,7 @@ public final class CharmEvents {
                                     } else {
                                         // Fire aspect
                                         int fireAspect = EnchantmentHelper.getFireAspectModifier(sourcePlayer);
-                                        if (fireAspect > 0) entity.setFire(fireAspect * 4); // Vanilla duration (lvl *
-                                                                                            // 4s)
+                                        if (fireAspect > 0) entity.setFire(fireAspect * 4); // Vanilla duration (s)
 
                                         // Knockback
                                         int knockback = EnchantmentHelper.getKnockbackModifier(sourcePlayer, entity);
@@ -501,16 +501,11 @@ public final class CharmEvents {
                                                             * 0.5F);
                                         }
 
-                                        // applyThornEnchantments + possibly other modded onUserHurt hooks
-                                        EnchantmentHelper.func_151384_a(entity, sourcePlayer);
-                                        // applyArthropodEnchantments + possibly other modded onEntityDamaged hooks
-                                        EnchantmentHelper.func_151385_b(sourcePlayer, entity);
-
                                         /*
                                          * Trigger (possibly modded) held item's on-hit effects. The trade-off is that
                                          * this will deal additional damage if the entity hit had the resistance potion
                                          * effect / protection enchantment while the held item uses a weird damage type
-                                         * which bypasses those, such as absolute, Infinity, etc, due to the way MC
+                                         * which bypasses those such as absolute, Infinity, etc, due to the way MC
                                          * handles damage in i-frames. But surely those are OP items so I assume it
                                          * wouldn't hurt the balance much.
                                          */
@@ -519,6 +514,11 @@ public final class CharmEvents {
                                             heldItem.getItem().hitEntity(heldItem, entity, sourcePlayer);
                                         }
                                     }
+
+                                    // applyThornEnchantments + possibly other modded onUserHurt hooks
+                                    EnchantmentHelper.func_151384_a(entity, sourcePlayer);
+                                    // applyArthropodEnchantments + possibly other modded onEntityDamaged hooks
+                                    EnchantmentHelper.func_151385_b(sourcePlayer, entity);
                                 }
 
                                 PacketPipeline.sendToAllAround(

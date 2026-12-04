@@ -465,6 +465,8 @@ public final class CharmEvents {
                                         ? new EntityDamageSourceIndirect("generic", arrow, sourcePlayer)
                                         : new EntityDamageSource("generic", sourcePlayer);
                                 slaughterDmgSrc.setDamageBypassesArmor(); // original behavior
+                                // Some enchant checks whether an indirect source is a projectile
+                                if (isArrow) slaughterDmgSrc.setProjectile();
 
                                 if (entity.attackEntityFrom(slaughterDmgSrc, impactAmt[a] * lastDamage)) {
                                     if (isArrow) {

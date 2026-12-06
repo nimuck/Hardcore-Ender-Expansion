@@ -505,11 +505,11 @@ public final class CharmEvents {
 
                                         /*
                                          * Trigger (possibly modded) held item's on-hit effects. The trade-off is that
-                                         * this will deal additional damage if the entity hit had the resistance potion
-                                         * effect / protection enchantment while the held item uses a weird damage type
-                                         * which bypasses those such as absolute, Infinity, etc, due to the way MC
-                                         * handles damage in i-frames. But surely those are OP items so I assume it
-                                         * wouldn't hurt the balance much.
+                                         * this will deal additional damage when splashed if the entity died had the
+                                         * resistance potion effect / protection enchantment while the held item uses a
+                                         * weird damage type which bypasses those such as absolute, Infinity, etc, due
+                                         * to the way MC handles damage in i-frames. But surely those are OP items so I
+                                         * assume it wouldn't hurt the balance much.
                                          */
                                         if (heldItem != null && !heldItem.getItem()
                                                 .onLeftClickEntity(heldItem, sourcePlayer, entity)) {
